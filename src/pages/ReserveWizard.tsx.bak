@@ -1,0 +1,157 @@
+import { useState } from 'react'
+import { StepIndicator } from '../components/StepIndicator'
+import { CalendarPicker } from '../components/CalendarPicker'
+import { api, authHeader } from '../api/client'
+import { useToast } from '../state/ToastContext'
+import { useAuth } from '../state/AuthContext'
+
+type Table = { id: string; numero: number; capacidad: number; ubicacion: string }
+
+export function ReserveWizard() {
+  const [step, setStep] = useState(1)
+  const [fechaHoraInicio, setFechaHoraInicio] = useState<string>(new Date().toISOString())
+  const [duracionMinutos, setDuracionMinutos] = useState<number>(60)
+  const [numeroPersonas, setNumeroPersonas] = useState<number>(2)
+  const [disponibles, setDisponibles] = useState<Table[]>([])
+  const [tableId, setTableId] = useState<string | null>(null)
+  const [cliente, setCliente] = useState({ nombre: '', email: '', telefono: '' })
+  const [existingClientId, setExistingClientId] = useState<string | null>(null)
+  const [lookup, setLookup] = useState('') // email o teléfono
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const { token } = useAuth()
+  const { notify } = useToast()
+
+  const nextFromStep1 = async () => {
+    setLoading(true); setError(null)
+    try {
+      const when = fechaHoraInicio && !fechaHoraInicio.endsWith('Z') ? new Date(fechaHoraInicio).toISOString() : fechaHoraInicio
+      const { data } = await api.get('/reservations/availability', { params: { fechaHoraInicio: when, duracionMinutos, numeroPersonas } })
+      setDisponibles(data); setStep(2)
+    } catch {
+      setError('No se pudo obtener la disponibilidad')
+    } finally { setLoading(false) }
+  }
+
+  const nextFromStep2 = () => {
+    if (!tableId) { setError('Selecciona una mesa'); return }
+    setError(null); setStep(3)
+  }
+
+  const finish = async () => {
+    if (!token) { setError('Debes iniciar sesión para crear la reserva'); return }
+    if (!cliente.email || !cliente.telefono) { setError('Completa los datos del cliente'); return }
+    setLoading(true); setError(null)
+    try {
+      let clientId: string | undefined = existingClientId || undefined
+      if (!clientId) {
+        // Crear nuevo cliente
+        const created = await api.post('/clients', cliente, { headers: authHeader(token) })
+        clientId = created.data.id
+      }
+      if (!clientId) throw new Error('No se pudo determinar el cliente')
+      const when = fechaHoraInicio && !fechaHoraInicio.endsWith('Z') ? new Date(fechaHoraInicio).toISOString() : fechaHoraInicio
+      await api.post('/reservations', { clientId, tableId, numeroPersonas, fechaHoraInicio: when, duracionMinutos }, { headers: authHeader(token) })
+      setStep(1)
+      setCliente({ nombre: '', email: '', telefono: '' })
+      setTableId(null)
+      setDisponibles([])
+      setExistingClientId(null)
+      setLookup('')
+      notify({ type: 'success', title: 'Reserva creada', message: 'La reserva fue registrada exitosamente.' })
+    } catch (e: any) {
+      setError(e?.response?.data?.message || 'No se pudo crear la reserva')
+      notify({ type: 'error', title: 'Error', message: e?.response?.data?.message || 'No se pudo crear la reserva' })
+    } finally { setLoading(false) }
+  }
+
+  return (
+    <div className="max-w-5xl mx-auto space-y-6">
+      <h1 className="text-2xl font-semibold">Nueva reserva</h1>
+      <StepIndicator step={step} labels={["Fecha y hora", "Selecciona mesa", "Datos del cliente"]} />
+      {error && <div className="text-red-600 text-sm">{error}</div>}
+
+      {step === 1 && (
+        <div className="bg-white p-4 rounded shadow grid gap-4">
+          <CalendarPicker value={fechaHoraInicio} onChange={setFechaHoraInicio} minHour={7} maxHour={22} />
+          <div className="grid md:grid-cols-2 gap-3">
+            <label className="grid gap-1 text-sm">
+              Personas
+              <input type="number" min={1} className="input" value={numeroPersonas} onChange={(e) => setNumeroPersonas(parseInt(e.target.value))} />
+            </label>
+            <label className="grid gap-1 text-sm">
+              Duración (min)
+              <input type="number" min={15} step={15} className="input" value={duracionMinutos} onChange={(e) => setDuracionMinutos(parseInt(e.target.value))} />
+            </label>
+          </div>
+          <div className="flex justify-end">
+            <button className="btn" onClick={nextFromStep1} disabled={loading}>{loading ? 'Consultando…' : 'Siguiente'}</button>
+          </div>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="bg-white p-4 rounded shadow grid gap-4">
+          <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-3">
+            {disponibles.map((t) => (
+              <button key={t.id} className={`border rounded p-3 text-left ${tableId === t.id ? 'ring-2 ring-blue-500' : 'hover:bg-gray-50'}`} onClick={() => setTableId(t.id)}>
+                <div className="font-medium">Mesa #{t.numero}</div>
+                <div className="text-sm text-gray-600">Capacidad {t.capacidad} · {t.ubicacion}</div>
+              </button>
+            ))}
+            {disponibles.length === 0 && <div className="text-sm text-gray-500">Sin mesas disponibles</div>}
+          </div>
+          <div className="flex justify-between">
+            <button className="btn-outline" onClick={() => setStep(1)}>Atrás</button>
+            <button className="btn" onClick={nextFromStep2}>Siguiente</button>
+          </div>
+        </div>
+      )}
+
+      {step === 3 && (
+        <div className="bg-white p-4 rounded shadow grid gap-4">
+          <div className="grid md:grid-cols-3 gap-3 items-end">
+            <label className="md:col-span-2 grid gap-1 text-sm">
+              Buscar cliente (Email o Teléfono)
+              <input className="input" placeholder="cliente@correo.com / 555-0001" value={lookup} onChange={(e) => setLookup(e.target.value)} />
+            </label>
+            <button
+              className="btn"
+              onClick={async () => {
+                if (!token) { notify({ type: 'warning', message: 'Inicia sesión para buscar clientes' }); return }
+                setLoading(true); setError(null)
+                try {
+                  const list = await api.get('/clients', { headers: authHeader(token) })
+                  const found = (list.data as any[]).find((c) => c.email?.toLowerCase() === lookup.toLowerCase() || c.telefono?.toLowerCase() === lookup.toLowerCase())
+                  if (found) {
+                    setExistingClientId(found.id)
+                    setCliente({ nombre: found.nombre || '', email: found.email || '', telefono: found.telefono || '' })
+                    notify({ type: 'info', title: 'Cliente encontrado', message: `Cliente frecuente. Puntos: ${found.puntos ?? 0}` })
+                  } else {
+                    setExistingClientId(null)
+                    notify({ type: 'warning', title: 'Nuevo cliente', message: 'No se encontró cliente. Ingresa los datos para crear uno nuevo.' })
+                  }
+                } catch {
+                  notify({ type: 'error', message: 'No se pudo buscar clientes' })
+                } finally { setLoading(false) }
+              }}
+            >Buscar Cliente</button>
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-3">
+            <input className="input" placeholder="Nombre" value={cliente.nombre} onChange={(e) => setCliente({ ...cliente, nombre: e.target.value })} />
+            <input className="input" placeholder="Email" value={cliente.email} onChange={(e) => setCliente({ ...cliente, email: e.target.value })} />
+            <input className="input" placeholder="Teléfono" value={cliente.telefono} onChange={(e) => setCliente({ ...cliente, telefono: e.target.value })} />
+          </div>
+
+          <div className="flex justify-between">
+            <button className="btn-outline" onClick={() => setStep(2)}>Atrás</button>
+            <button className="btn" onClick={finish} disabled={loading}>{loading ? 'Creando…' : existingClientId ? 'Confirmar con cliente' : 'Crear y confirmar'}</button>
+          </div>
+          {!token && <div className="text-xs text-gray-500">Nota: para finalizar, inicia sesión como personal (admin/admin123).</div>}
+        </div>
+      )}
+    </div>
+  )
+}
+

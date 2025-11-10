@@ -1,0 +1,48 @@
+@import "tailwindcss";
+@reference "tailwindcss";
+
+:root {
+  --brand-primary: 99 102 241; /* indigo-500 */
+  --brand-secondary: 56 189 248; /* sky-400 */
+  --brand-accent: 249 115 22; /* orange-500 */
+}
+
+body {
+  @apply bg-slate-50 text-slate-900 antialiased;
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.btn {
+  @apply inline-flex items-center justify-center rounded-2xl bg-gradient-to-r from-indigo-500 via-purple-500 to-sky-500 px-4 py-2.5
+  font-semibold text-white shadow-lg shadow-indigo-500/25 transition-all duration-200 hover:brightness-105 focus-visible:outline
+  focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-70
+  active:scale-[0.97];
+}
+
+.btn-outline {
+  @apply inline-flex items-center justify-center rounded-2xl border border-slate-200/80 px-4 py-2.5 font-semibold text-slate-700
+  shadow-sm transition-all duration-150 hover:border-indigo-200 hover:bg-indigo-50/70 hover:text-indigo-600 active:scale-[0.98];
+}
+
+.input {
+  @apply w-full rounded-2xl border border-slate-200 bg-white/90 px-4 py-2.5 text-slate-800 shadow-sm transition
+  focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100;
+}
+
+.link {
+  @apply font-semibold text-blue-600 transition hover:text-blue-700 hover:underline;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-fade-in {
+  animation: fade-in 0.18s ease-out;
+}
